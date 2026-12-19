@@ -551,6 +551,27 @@ CASES = [
         ],
     },
     {
+        # A reply that ends in something shaped like the start of a
+        # placeholder (`i <N`): held back while it might be one, then sent on
+        # at finishReason rather than dropped.
+        "name": "gemini/stream-held-text-flushed",
+        "provider": "gemini",
+        "module": "gemini",
+        "stream": True,
+        "request": {
+            "method": "POST",
+            "path": "/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse",
+            "headers": _GEMINI_HEADERS,
+            "body": {"contents": [{"role": "user", "parts": [{"text": "compare"}]}]},
+        },
+        "upstream_response": [
+            {"candidates": [{"index": 0, "content": {"role": "model", "parts": [
+                {"text": "true when i <N"}]}}]},
+            {"candidates": [{"index": 0, "finishReason": "STOP",
+                             "content": {"role": "model", "parts": []}}]},
+        ],
+    },
+    {
         # The login surface: the same request inside Code Assist's wrapper.
         # Only `request` is redacted — model, project and prompt id are
         # routing — and replies are unwrapped from `response`.
@@ -662,7 +683,139 @@ CASES = [
         },
         "upstream_response": {"models": [{"name": "models/gemini-4-neon"}]},
     },
+    {
+        # countTokens on the API-key surface, with the nested form: the count
+        # is all that comes back, but the text it counts must be redacted.
+        "name": "gemini/count-tokens",
+        "provider": "gemini",
+        "module": "gemini",
+        "request": {
+            "method": "POST",
+            "path": "/v1beta/models/gemini-4-neon:countTokens",
+            "headers": _GEMINI_HEADERS,
+            "body": {"generateContentRequest": {
+                "model": "models/gemini-4-neon",
+                "contents": [{"role": "user", "parts": [{"text": f"count {SECRET}"}]}]}},
+        },
+        "upstream_response": {"totalTokens": 3},
+    },
+    {
+        # countTokens on the login surface: its own upstream, the wrapper's
+        # routing fields untouched, the inner contents redacted.
+        "name": "gemini/code-assist-count-tokens",
+        "provider": "gemini",
+        "module": "gemini",
+        "request": {
+            "method": "POST",
+            "path": "/v1internal:countTokens",
+            "headers": _CODE_ASSIST_HEADERS,
+            "body": {"request": {
+                "model": "models/gemini-4-neon",
+                "contents": [{"role": "user", "parts": [{"text": f"count {SECRET}"}]}]}},
+        },
+        "upstream_response": {"totalTokens": 3},
+    },
+    {
+        # The client's query string stays behind: only `alt=sse` is ever
+        # forwarded, and only on a stream. A `key=` must not reach upstream.
+        "name": "gemini/query-not-forwarded",
+        "provider": "gemini",
+        "module": "gemini",
+        "request": {
+            "method": "POST",
+            "path": "/v1beta/models/gemini-4-neon:generateContent?key=test-key&x=1",
+            "headers": _GEMINI_HEADERS,
+            "body": {"contents": [{"role": "user", "parts": [{"text": "hi"}]}]},
+        },
+        "upstream_response": {"candidates": []},
+    },
+    {
+        # A stream asked for without `alt=sse` would come back as one JSON
+        # array the codec cannot read; refused before anything is forwarded.
+        "name": "gemini/stream-without-alt-refused",
+        "provider": "gemini",
+        "module": "gemini",
+        "request": {
+            "method": "POST",
+            "path": "/v1beta/models/gemini-4-neon:streamGenerateContent",
+            "headers": _GEMINI_HEADERS,
+            "body": {"contents": [{"role": "user", "parts": [{"text": SECRET}]}]},
+        },
+        "upstream_response": {"should": "not be reached"},
+    },
+    {
+        # An encoded `?` in the model segment: the path forwarded is rebuilt
+        # from what matched, and a model name outside the plain set is
+        # refused rather than rebuilt.
+        "name": "gemini/odd-model-name-refused",
+        "provider": "gemini",
+        "module": "gemini",
+        "request": {
+            "method": "POST",
+            "path": "/v1beta/models/gemini%3Fx=1:generateContent",
+            "headers": _GEMINI_HEADERS,
+            "body": {"contents": [{"role": "user", "parts": [{"text": SECRET}]}]},
+        },
+        "upstream_response": {"should": "not be reached"},
+    },
 ]
+
+
+# One case per level of a request, each with the secret only in a field the
+# walk does not name: every one must arrive redacted. Fields the walk leaves
+# alone carry no secret here, so the golden's upstream body is the request
+# with the secret swapped everywhere.
+_UNKNOWN_FIELD_BODIES = {
+    "request": {"contents": [], "labels": {"team": SECRET}, "futureField": SECRET},
+    "generation-config": {"contents": [], "generationConfig": {
+        "temperature": 0.5, "stopSequences": [SECRET]}},
+    "content": {"contents": [{"role": "user", "parts": [], "note": SECRET}]},
+    "part": {"contents": [{"role": "user", "parts": [
+        {"text": "a", "thought": SECRET}, {"futurePart": {"x": SECRET}}]}]},
+    "function-call": {"contents": [{"role": "model", "parts": [
+        {"functionCall": {"name": "ping", "args": {}, "partialArgs": SECRET}}]}]},
+    "function-response": {"contents": [{"role": "user", "parts": [
+        {"functionResponse": {"name": "ping", "response": {}, "note": SECRET}}]}]},
+    "tool": {"contents": [], "tools": [
+        {"function_declarations": [{"name": "ping", "description": SECRET}]},
+        {"googleSearch": {"note": SECRET}},
+        SECRET]},
+    "declarations": {"contents": [], "tools": [{"functionDeclarations": SECRET}]},
+    "inline-data": {"contents": [{"role": "user", "parts": [{"inlineData": {
+        "mimeType": "image/png", "data": "aGk=", "displayName": SECRET}}]}]},
+    "tool-config": {"contents": [], "toolConfig": {
+        "functionCallingConfig": {"mode": "AUTO"},
+        "retrievalConfig": {"languageCode": SECRET}}},
+}
+
+for _level, _body in _UNKNOWN_FIELD_BODIES.items():
+    CASES.append({
+        "name": f"gemini/unknown-field-{_level}",
+        "provider": "gemini",
+        "module": "gemini",
+        "request": {
+            "method": "POST",
+            "path": "/v1beta/models/gemini-4-neon:generateContent",
+            "headers": _GEMINI_HEADERS,
+            "body": _body,
+        },
+        "upstream_response": {"candidates": []},
+    })
+
+# The Code Assist wrapper is a level of its own.
+CASES.append({
+    "name": "gemini/unknown-field-wrapper",
+    "provider": "gemini",
+    "module": "gemini",
+    "request": {
+        "method": "POST",
+        "path": "/v1internal:generateContent",
+        "headers": _CODE_ASSIST_HEADERS,
+        "body": {"model": "gemini-4-neon", "project": "test-project",
+                 "request": {"contents": []}, "futureField": SECRET},
+    },
+    "upstream_response": {"response": {"candidates": []}},
+})
 
 
 # ---------------------------------------------------------------- ops routes

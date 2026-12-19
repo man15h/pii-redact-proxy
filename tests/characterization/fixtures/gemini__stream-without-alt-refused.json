@@ -1,0 +1,42 @@
+{
+  "case": "gemini/stream-without-alt-refused",
+  "module": "gemini",
+  "provider": "gemini",
+  "request": {
+    "body": {
+      "contents": [
+        {
+          "parts": [
+            {
+              "text": "zz-test-host.invalid"
+            }
+          ],
+          "role": "user"
+        }
+      ]
+    },
+    "headers": {
+      "content-type": "application/json",
+      "user-agent": "GeminiCLI/0.74.1/gemini-4-neon (linux; x64)",
+      "x-goog-api-client": "google-genai-sdk/1.30.0 gl-node/v24.22.2",
+      "x-goog-api-key": "test-key",
+      "x-unrelated": "should-not-forward"
+    },
+    "method": "POST",
+    "path": "/v1beta/models/gemini-4-neon:streamGenerateContent"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": 400,
+        "message": "streamGenerateContent needs alt=sse; not forwarded.",
+        "status": "INVALID_ARGUMENT"
+      }
+    },
+    "headers": {
+      "content-type": "application/json"
+    },
+    "status": 400
+  },
+  "upstream": {}
+}

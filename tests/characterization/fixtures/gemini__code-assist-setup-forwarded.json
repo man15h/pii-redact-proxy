@@ -45,6 +45,6 @@
       "user-agent": "GeminiCLI/0.74.1/gemini-4-neon (linux; x64)"
     },
     "method": "POST",
-    "path": "/v1internal:loadCodeAssist"
+    "path": "/code-assist/v1internal:loadCodeAssist"
   }
 }

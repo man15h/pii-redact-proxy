@@ -1,0 +1,54 @@
+{
+  "case": "gemini/unknown-field-generation-config",
+  "module": "gemini",
+  "provider": "gemini",
+  "request": {
+    "body": {
+      "contents": [],
+      "generationConfig": {
+        "stopSequences": [
+          "zz-test-host.invalid"
+        ],
+        "temperature": 0.5
+      }
+    },
+    "headers": {
+      "content-type": "application/json",
+      "user-agent": "GeminiCLI/0.74.1/gemini-4-neon (linux; x64)",
+      "x-goog-api-client": "google-genai-sdk/1.30.0 gl-node/v24.22.2",
+      "x-goog-api-key": "test-key",
+      "x-unrelated": "should-not-forward"
+    },
+    "method": "POST",
+    "path": "/v1beta/models/gemini-4-neon:generateContent"
+  },
+  "response": {
+    "body": {
+      "candidates": []
+    },
+    "headers": {
+      "content-type": "application/json"
+    },
+    "status": 200
+  },
+  "upstream": {
+    "body": {
+      "contents": [],
+      "generationConfig": {
+        "stopSequences": [
+          "<ZZTESTREF_1>"
+        ],
+        "temperature": 0.5
+      }
+    },
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/json",
+      "user-agent": "GeminiCLI/0.74.1/gemini-4-neon (linux; x64)",
+      "x-goog-api-client": "google-genai-sdk/1.30.0 gl-node/v24.22.2",
+      "x-goog-api-key": "test-key"
+    },
+    "method": "POST",
+    "path": "/v1beta/models/gemini-4-neon:generateContent"
+  }
+}

@@ -45,7 +45,7 @@ way the CLI signs in:
 
 | CLI auth (`selectedType`) | Point the CLI here with | Upstream | Paths |
 |---|---|---|---|
-| `gemini-api-key` | `GOOGLE_GEMINI_BASE_URL` | `generativelanguage.googleapis.com` | `/v1beta/models/<model>:{generateContent,streamGenerateContent,countTokens}` |
+| `gemini-api-key` | `GOOGLE_GEMINI_BASE_URL` | `generativelanguage.googleapis.com` | `/{v1beta,v1}/models/<model>:{generateContent,streamGenerateContent,countTokens}` |
 | `oauth-personal` | `CODE_ASSIST_ENDPOINT` | `cloudcode-pa.googleapis.com` | `/v1internal:<method>` |
 
 Both CLI variables accept a plain `http://` URL to any host. `UPSTREAM_BASE_URL`
@@ -54,6 +54,13 @@ independent on purpose: if Code Assist followed the API override, Google OAuth
 tokens would go to whatever host that override names. Code Assist's setup methods (`loadCodeAssist`,
 `onboardUser`, quota and settings calls) carry no prompt text and are forwarded
 unchanged, by name. Every other non-GET path is refused, as in Grok.
+
+What the redaction walk doesn't name is redacted: at every level of a request
+a key is either left alone (settings, ids, function names, opaque signatures
+and inline data), walked further, or redacted wholesale. The upstream path is
+rebuilt from what the route matched, a model name outside `[A-Za-z0-9._-]` is
+refused, and the only query parameter forwarded is `alt=sse`, which streaming
+requires.
 
 ## Tests
 

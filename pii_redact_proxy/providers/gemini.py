@@ -33,12 +33,12 @@ they are forwarded unchanged — by name, from a list, not by default.
 import json
 import logging
 import os
+import re
 
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from ..core.redactor import redact
 from ..core.session import mapper
 from ..core.jsonwalk import redact_json_values
 from .base import forward_headers
@@ -61,8 +61,9 @@ FORWARD_HEADERS = (
 # else the SDK adds to the family.
 FORWARD_HEADER_PREFIXES = ("x-goog-",)
 
-# Code Assist methods that carry no conversation content. Everything else
-# under /v1internal: either has a redacting handler below or is refused.
+# Code Assist POST methods that carry no conversation content. Everything
+# else under /v1internal: either has a redacting handler below or is refused.
+# (`getCodeAssistGlobalUserSetting` is a GET and takes the catch-all.)
 CODE_ASSIST_SETUP_METHODS = (
     "loadCodeAssist",
     "onboardUser",
@@ -70,14 +71,12 @@ CODE_ASSIST_SETUP_METHODS = (
     "retrieveUserQuota",
     "fetchAdminControls",
     "recordCodeAssistMetrics",
-    "getCodeAssistGlobalUserSetting",
     "setCodeAssistGlobalUserSetting",
 )
 
-# Part keys that are opaque tokens rather than prose. Redacting one would
-# corrupt it — a thought signature that no longer verifies, an image that no
-# longer decodes — and neither is where a secret travels as text.
-_OPAQUE_PART_KEYS = ("thoughtSignature", "inlineData")
+# The API versions the SDK can be set to, and the model names we forward.
+API_VERSIONS = ("v1beta", "v1")
+_MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 logger = logging.getLogger("pii-proxy")
 
@@ -100,47 +99,64 @@ def register(app: FastAPI, http_client: httpx.AsyncClient) -> None:
     async def _close_code_assist_client():
         await _code_assist_client.aclose()
 
-    for version in ("v1beta", "v1"):
-        app.post(f"/{version}/models/{{model_action}}")(proxy_models_action)
+    app.post("/{version}/models/{model_action}")(proxy_models_action)
     app.post("/v1internal:{method}")(proxy_code_assist)
     # LAST: a catch-all shadows anything declared after it.
     app.api_route("/{path:path}",
                   methods=["GET", "POST", "PUT", "DELETE", "PATCH"])(passthrough)
 
 
-async def proxy_models_action(model_action: str, request: Request):
-    """API-key surface: `<model>:<action>` under /models/."""
+async def proxy_models_action(version: str, model_action: str, request: Request):
+    """API-key surface: `<model>:<action>` under /<version>/models/.
+
+    The upstream path is rebuilt from the parts that matched, never copied
+    from the request URL, and a model name outside a plain character set is
+    refused — so what is forwarded is exactly what was checked.
+    """
     model, _, action = model_action.rpartition(":")
+    if version not in API_VERSIONS or not _MODEL_NAME.fullmatch(model):
+        return _blocked(request.method, f"{version}/models/{model_action}")
+    path = f"/{version}/models/{model}:{action}"
     if action in ("generateContent", "streamGenerateContent"):
-        return await _generate(request, _client, request.url.path, wrapped=False,
+        return await _generate(request, _client, path, wrapped=False,
                                stream=action == "streamGenerateContent", model=model)
     if action == "countTokens":
-        return await _count_tokens(request, _client, request.url.path, wrapped=False)
-    return _blocked(request.method, request.url.path.lstrip("/"))
+        return await _count_tokens(request, _client, path, wrapped=False)
+    return _blocked(request.method, path.lstrip("/"))
 
 
 async def proxy_code_assist(method: str, request: Request):
     """Login surface: `/v1internal:<method>`."""
-    path = f"/v1internal:{method}"
     if method in ("generateContent", "streamGenerateContent"):
-        return await _generate(request, _code_assist_client, path, wrapped=True,
-                               stream=method == "streamGenerateContent")
+        return await _generate(request, _code_assist_client, f"/v1internal:{method}",
+                               wrapped=True, stream=method == "streamGenerateContent")
     if method == "countTokens":
-        return await _count_tokens(request, _code_assist_client, path, wrapped=True)
+        return await _count_tokens(request, _code_assist_client, "/v1internal:countTokens",
+                                   wrapped=True)
     if method in CODE_ASSIST_SETUP_METHODS:
-        return await _forward_setup(request, path)
-    return _blocked(request.method, path.lstrip("/"))
+        return await _forward_setup(request, f"/v1internal:{method}")
+    return _blocked(request.method, f"v1internal:{method}")
+
+
+async def _read_json(request: Request):
+    """The request body as a JSON object, or None."""
+    try:
+        payload = json.loads(await request.body())
+    except json.JSONDecodeError:
+        return None
+    return payload if isinstance(payload, dict) else None
 
 
 async def _generate(request: Request, client: httpx.AsyncClient, path: str, *,
                     wrapped: bool, stream: bool, model: str | None = None):
     """Redact a generate request, forward it, de-redact the reply."""
-    body = await request.body()
-    try:
-        payload = json.loads(body)
-    except json.JSONDecodeError:
-        return JSONResponse({"error": "Invalid JSON"}, status_code=400)
-    if not isinstance(payload, dict):
+    # Streaming is SSE or nothing: without `alt=sse` Google answers with one
+    # JSON array, which the stream codec would read as no events at all.
+    if stream and request.query_params.get("alt") != "sse":
+        return _bad_request("streamGenerateContent needs alt=sse; not forwarded.")
+
+    payload = await _read_json(request)
+    if payload is None:
         return JSONResponse({"error": "Invalid JSON"}, status_code=400)
 
     mappings_before = len(mapper.get_mappings_snapshot())
@@ -149,22 +165,19 @@ async def _generate(request: Request, client: httpx.AsyncClient, path: str, *,
     # whole point of this proxy, so a 500 to the client is the correct mode.
     try:
         if wrapped:
-            # The wrapper's own fields (model, project, prompt and session ids)
-            # are routing, not prose; only the inner request carries content.
-            inner = payload.get("request")
-            if not isinstance(inner, dict):
-                return _bad_wrapper()
-            _redact_generate_request(inner)
+            if not isinstance(payload.get("request"), dict):
+                return _bad_request("Expected a JSON object request; not forwarded.")
+            _redact_wrapper(payload)
         else:
-            _redact_generate_request(payload)
+            _redact_request(payload)
         mappings_after = len(mapper.get_mappings_snapshot())
     except Exception:
         logger.exception("Redaction failed — refusing to forward unredacted request")
         return _redaction_failed()
 
     forward = forward_headers(request, FORWARD_HEADERS, FORWARD_HEADER_PREFIXES)
-    inner = payload.get("request") if wrapped else payload
-    contents = inner.get("contents") if isinstance(inner, dict) else None
+    inner = payload["request"] if wrapped else payload
+    contents = inner.get("contents")
     logger.info(
         "Forwarding generate request: model=%s stream=%s contents=%d new_redactions=%d total_mappings=%d",
         payload.get("model") if wrapped else model,
@@ -176,12 +189,12 @@ async def _generate(request: Request, client: httpx.AsyncClient, path: str, *,
 
     unwrap = "response" if wrapped else None
     if stream:
-        return await _handle_streaming(client, path, request.query_params, payload, forward, unwrap)
-    return await _handle_non_streaming(client, path, request.query_params, payload, forward, unwrap)
+        return await _handle_streaming(client, path, payload, forward, unwrap)
+    return await _handle_non_streaming(client, path, payload, forward, unwrap)
 
 
-async def _handle_non_streaming(client, path, params, payload, headers, unwrap):
-    response = await client.post(path, params=params, json=payload, headers=headers)
+async def _handle_non_streaming(client, path, payload, headers, unwrap):
+    response = await client.post(path, json=payload, headers=headers)
     if response.status_code != 200:
         return _upstream_error(response.status_code, response.content)
 
@@ -191,9 +204,13 @@ async def _handle_non_streaming(client, path, params, payload, headers, unwrap):
     return JSONResponse(result, status_code=200)
 
 
-async def _handle_streaming(client, path, params, payload, headers, unwrap):
+async def _handle_streaming(client, path, payload, headers, unwrap):
+    # The query is rebuilt, not copied: `alt` is the only parameter the CLI
+    # sends, and a `key=` from some other client must not reach upstream or
+    # the access log.
     response = await client.send(
-        client.build_request("POST", path, params=params, json=payload, headers=headers),
+        client.build_request("POST", path, params={"alt": "sse"},
+                             json=payload, headers=headers),
         stream=True,
     )
     if response.status_code != 200:
@@ -213,25 +230,22 @@ async def _handle_streaming(client, path, params, payload, headers, unwrap):
 
 async def _count_tokens(request: Request, client: httpx.AsyncClient, path: str, *, wrapped: bool):
     """Count tokens on the redacted text — the count is all that comes back."""
-    body = await request.body()
-    try:
-        payload = json.loads(body)
-    except json.JSONDecodeError:
+    payload = await _read_json(request)
+    if payload is None:
         return JSONResponse({"error": "Invalid JSON"}, status_code=400)
-    if not isinstance(payload, dict):
-        return JSONResponse({"error": "Invalid JSON"}, status_code=400)
-
-    inner = payload.get("request") if wrapped else payload
-    if not isinstance(inner, dict):
-        return _bad_wrapper()
+    if wrapped and not isinstance(payload.get("request"), dict):
+        return _bad_request("Expected a JSON object request; not forwarded.")
     try:
-        _redact_generate_request(inner)
+        if wrapped:
+            _redact_wrapper(payload)
+        else:
+            _redact_request(payload)
     except Exception:
         logger.exception("Redaction failed — refusing to forward unredacted request")
         return _redaction_failed()
 
     forward = forward_headers(request, FORWARD_HEADERS, FORWARD_HEADER_PREFIXES)
-    response = await client.post(path, params=request.query_params, json=payload, headers=forward)
+    response = await client.post(path, json=payload, headers=forward)
     return _relay(response)
 
 
@@ -239,102 +253,171 @@ async def _forward_setup(request: Request, path: str):
     """Code Assist setup call: no prose either direction, forwarded as is."""
     forward = forward_headers(request, FORWARD_HEADERS, FORWARD_HEADER_PREFIXES)
     body = await request.body()
-    response = await _code_assist_client.post(
-        path, params=request.query_params, content=body, headers=forward)
+    response = await _code_assist_client.post(path, content=body, headers=forward)
     logger.info("Code Assist setup: %s -> %d", path, response.status_code)
     return _relay(response)
 
 
-# Request fields that are settings or routing, never prose. Every other
-# field is redacted: the ones the CLI sends with prose in them are walked
-# below, and one added after this was written is redacted wholesale.
-_SETTINGS_FIELDS = ("model", "toolConfig", "safetySettings", "cachedContent",
-                    "labels", "session_id")
+# The walk below has one rule at every level: a key is either named as left
+# alone, named as walked further, or redacted wholesale. Nothing is skipped by
+# default, so a field added after this was written fails toward redaction.
+# Left-alone keys are settings, routing and identifiers — never prose.
+
+# Code Assist's wrapper around a request.
+_WRAPPER_KEEP = ("model", "project", "user_prompt_id", "enabled_credit_types")
+# A GenerateContentRequest, or a countTokens one.
+_REQUEST_KEEP = ("model", "safetySettings", "cachedContent", "session_id")
+# toolConfig: function-calling mode and allowed names. retrievalConfig (the
+# user's location and language) and anything else are redacted.
+_TOOL_CONFIG_KEEP = ("functionCallingConfig",)
+# generationConfig: sampling numbers and enums. stopSequences, schemas and
+# anything else are redacted.
+_GENERATION_CONFIG_KEEP = ("temperature", "topP", "topK", "candidateCount",
+                           "maxOutputTokens", "presencePenalty", "frequencyPenalty",
+                           "seed", "responseMimeType", "responseModalities",
+                           "responseLogprobs", "logprobs", "thinkingConfig",
+                           "mediaResolution")
+# Opaque values: redacting one would corrupt it — a thought signature that no
+# longer verifies, an image that no longer decodes — and neither carries text.
+_PART_KEEP = ("thoughtSignature",)
+# inlineData keeps its bytes and type; a displayName is a filename.
+_INLINE_DATA_KEEP = ("mimeType", "data")
+# Names and ids must survive: a reply's functionCall.name has to match a
+# declared tool, and a functionResponse is matched to its call by id.
+_CALL_KEEP = ("name", "id")
+_DECLARATION_KEEP = ("name",)
 
 
-def _redact_generate_request(req: dict) -> None:
-    """Redact a GenerateContentRequest (or a countTokens one) in place."""
-    for key, value in req.items():
-        if key in _SETTINGS_FIELDS:
+def _redact_dict(obj: dict, keep: tuple, walk: dict) -> None:
+    """Apply the rule above to one dict in place."""
+    for key, value in obj.items():
+        if key in keep:
             continue
-        if key == "contents" and isinstance(value, list):
-            req[key] = [_redact_content(content) for content in value]
-        elif key == "systemInstruction":
-            req[key] = _redact_content(value)
-        elif key == "tools" and isinstance(value, list):
-            for tool in value:
-                _redact_tool(tool)
-        elif key == "generationConfig" and isinstance(value, dict):
-            # A response schema's descriptions can name a host like any tool's.
-            for schema in ("responseSchema", "responseJsonSchema"):
-                if schema in value:
-                    value[schema] = redact_json_values(value[schema])
-        elif key == "generateContentRequest" and isinstance(value, dict):
-            # countTokens on the API-key surface can nest a whole request.
-            _redact_generate_request(value)
-        else:
-            req[key] = redact_json_values(value)
+        handler = walk.get(key)
+        obj[key] = handler(value) if handler else redact_json_values(value)
+
+
+def _redact_wrapper(payload: dict) -> None:
+    _redact_dict(payload, _WRAPPER_KEEP, {"request": _redact_request})
+
+
+def _redact_request(req):
+    if not isinstance(req, dict):
+        return redact_json_values(req)
+    _redact_dict(req, _REQUEST_KEEP, {
+        "contents": _redact_contents,
+        "systemInstruction": _redact_content,
+        "tools": _redact_tools,
+        "toolConfig": _redact_tool_config,
+        "generationConfig": _redact_generation_config,
+        # countTokens on the API-key surface can nest a whole request.
+        "generateContentRequest": _redact_request,
+    })
+    return req
+
+
+def _redact_contents(contents):
+    if not isinstance(contents, list):
+        return redact_json_values(contents)
+    return [_redact_content(content) for content in contents]
 
 
 def _redact_content(content):
-    """One `Content`: {"role": ..., "parts": [...]}. Role is left alone.
+    """One `Content`: {"role": ..., "parts": [...]}.
 
     Anything not shaped like that — a bare string systemInstruction, or a
-    malformed entry — is redacted wholesale rather than passed through.
+    malformed entry — is redacted wholesale.
     """
-    if not isinstance(content, dict) or not isinstance(content.get("parts"), list):
+    if not isinstance(content, dict):
         return redact_json_values(content)
-    content["parts"] = [_redact_part(part) for part in content["parts"]]
+    _redact_dict(content, ("role",), {"parts": _redact_parts})
     return content
 
 
-def _redact_part(part):
-    """One `Part`. Text, call arguments, tool results and code are prose.
+def _redact_parts(parts):
+    if not isinstance(parts, list):
+        return redact_json_values(parts)
+    return [_redact_part(part) for part in parts]
 
-    Function names stay as they are — the reply's `functionCall.name` has to
-    match a declared tool — and so do the opaque keys. Any key not named here
-    is redacted wholesale, so a part shape added after this was written fails
-    toward redaction rather than through it.
-    """
-    if isinstance(part, str):
-        return redact(part)
+
+def _redact_part(part):
+    """One `Part`. Text, call arguments, tool results and code are prose."""
     if not isinstance(part, dict):
         return redact_json_values(part)
-    for key, value in part.items():
-        if key in _OPAQUE_PART_KEYS or key == "thought":
-            continue
-        if key == "text" and isinstance(value, str):
-            part[key] = redact(value)
-        elif key == "functionCall" and isinstance(value, dict):
-            if "args" in value:
-                value["args"] = redact_json_values(value["args"])
-        elif key == "functionResponse" and isinstance(value, dict):
-            if "response" in value:
-                value["response"] = redact_json_values(value["response"])
-            if isinstance(value.get("parts"), list):
-                value["parts"] = [_redact_part(p) for p in value["parts"]]
-        else:
-            part[key] = redact_json_values(value)
+    # `thought` is a flag; left alone only while it is one.
+    keep = _PART_KEEP + (("thought",) if isinstance(part.get("thought"), bool) else ())
+    _redact_dict(part, keep, {
+        "functionCall": _redact_call,
+        "functionResponse": _redact_function_response,
+        "inlineData": _redact_inline_data,
+    })
     return part
 
 
-def _redact_tool(tool) -> None:
-    """Redact function declarations — a description can name a host.
+def _redact_inline_data(data):
+    if not isinstance(data, dict):
+        return redact_json_values(data)
+    _redact_dict(data, _INLINE_DATA_KEEP, {})
+    return data
 
-    Declaration names stay, as in parts. The schemas are redacted wholesale,
-    the same way Grok's tool parameters are.
-    """
+
+def _redact_call(call):
+    if not isinstance(call, dict):
+        return redact_json_values(call)
+    _redact_dict(call, _CALL_KEEP, {})
+    return call
+
+
+def _redact_function_response(response):
+    if not isinstance(response, dict):
+        return redact_json_values(response)
+    _redact_dict(response, _CALL_KEEP, {"parts": _redact_parts})
+    return response
+
+
+def _redact_tools(tools):
+    if not isinstance(tools, list):
+        return redact_json_values(tools)
+    return [_redact_tool(tool) for tool in tools]
+
+
+def _redact_tool(tool):
+    """One tool. Declarations keep their names; schemas, descriptions and any
+    other tool kind are redacted wholesale, as Grok's tool parameters are."""
     if not isinstance(tool, dict):
-        return
-    declarations = tool.get("functionDeclarations")
+        return redact_json_values(tool)
+    _redact_dict(tool, (), {
+        "functionDeclarations": _redact_declarations,
+        "function_declarations": _redact_declarations,
+    })
+    return tool
+
+
+def _redact_declarations(declarations):
     if not isinstance(declarations, list):
-        return
-    for decl in declarations:
-        if not isinstance(decl, dict):
-            continue
-        for key, value in decl.items():
-            if key != "name":
-                decl[key] = redact_json_values(value)
+        return redact_json_values(declarations)
+    return [_redact_declaration(decl) for decl in declarations]
+
+
+def _redact_declaration(decl):
+    if not isinstance(decl, dict):
+        return redact_json_values(decl)
+    _redact_dict(decl, _DECLARATION_KEEP, {})
+    return decl
+
+
+def _redact_tool_config(config):
+    if not isinstance(config, dict):
+        return redact_json_values(config)
+    _redact_dict(config, _TOOL_CONFIG_KEEP, {})
+    return config
+
+
+def _redact_generation_config(config):
+    if not isinstance(config, dict):
+        return redact_json_values(config)
+    _redact_dict(config, _GENERATION_CONFIG_KEEP, {})
+    return config
 
 
 def _de_redact_response(result) -> None:
@@ -371,11 +454,10 @@ def _upstream_error(status_code: int, body: bytes) -> JSONResponse:
     return JSONResponse(error, status_code=status_code)
 
 
-def _bad_wrapper() -> JSONResponse:
-    """A body without the shape we redact is refused, not forwarded."""
+def _bad_request(message: str) -> JSONResponse:
+    """A request not in the shape we redact is refused, not forwarded."""
     return JSONResponse(
-        {"error": {"code": 400, "status": "INVALID_ARGUMENT",
-                   "message": "Expected a JSON object request; not forwarded."}},
+        {"error": {"code": 400, "status": "INVALID_ARGUMENT", "message": message}},
         status_code=400,
     )
 

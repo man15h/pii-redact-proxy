@@ -20,7 +20,9 @@ Two differences from Chat Completions, both from the wire format:
   carries it — there is nothing to buffer.
 
 Text is carried per candidate, and separately for thought parts, because the
-CLI concatenates those into two different streams.
+CLI concatenates those into two different streams. Text still held back at
+`finishReason`, or when the stream ends, was never a placeholder and is sent
+on, as the Anthropic codec does at `content_block_stop`.
 """
 
 import json
@@ -67,6 +69,27 @@ def de_redact_part(part) -> None:
         result["output"] = de_redact(result["output"])
 
 
+def _text_part(text: str, thought: bool) -> dict:
+    return {"text": text, "thought": True} if thought else {"text": text}
+
+
+def _append_text(candidate: dict, text: str, thought: bool) -> None:
+    """Put flushed text right after the candidate's last text part of its kind."""
+    content = candidate.get("content")
+    if not isinstance(content, dict):
+        content = candidate["content"] = {"role": "model"}
+    parts = content.get("parts")
+    if not isinstance(parts, list):
+        parts = content["parts"] = []
+    for i in range(len(parts) - 1, -1, -1):
+        part = parts[i]
+        if isinstance(part, dict) and isinstance(part.get("text"), str) \
+                and bool(part.get("thought")) == thought:
+            part["text"] += text
+            return
+    parts.append(_text_part(text, thought))
+
+
 def _format_data(data: dict) -> bytes:
     return f"data: {json.dumps(data)}\n\n".encode()
 
@@ -86,8 +109,8 @@ async def proxy_gemini_stream(response: httpx.Response, unwrap: str | None = Non
     except Exception as exc:
         logger.exception("proxy_gemini_stream failed mid-stream: %s", exc)
         try:
-            # The SDK raises on an event carrying `error`, which is the shape a
-            # Google API error takes on this wire.
+            # Google's own error shape. Gemini CLI 0.74.1 does not raise on
+            # it; the turn fails and the CLI retries.
             yield _format_data({
                 "error": {
                     "code": 500,
@@ -119,6 +142,18 @@ async def _process_stream(response: httpx.Response, carry: dict, unwrap: str | N
     if lines:
         for chunk in _emit_event("\n".join(lines), carry, unwrap):
             yield chunk
+    # Text still held back when the stream ends without a finishReason was
+    # never a placeholder; it goes out as one last event.
+    if carry:
+        candidates = []
+        for index in sorted({key[0] for key in carry}):
+            parts = []
+            for thought in (True, False):
+                if (index, thought) in carry:
+                    parts.append(_text_part(de_redact(carry.pop((index, thought))), thought))
+            candidates.append({"index": index, "content": {"role": "model", "parts": parts}})
+        data = {"candidates": candidates}
+        yield _format_data({unwrap: data} if unwrap else data)
 
 
 def _emit_event(payload_str: str, carry: dict, unwrap: str | None):
@@ -169,11 +204,13 @@ def _emit_event(payload_str: str, carry: dict, unwrap: str | None):
                 emit = True
 
         if candidate.get("finishReason"):
-            # A carry fragment surviving past finishReason is a truncated
-            # placeholder; dropping it is right — emitting it would append a
-            # stray `<CUSTOM_` to the client's accumulated text.
-            for key in [k for k in carry if k[0] == index]:
-                carry.pop(key)
+            # Text still held back at finishReason was never a placeholder —
+            # a reply can end in `i <N`. It goes out on this event, after the
+            # last text part of its kind, as the Anthropic codec flushes its
+            # remainder at content_block_stop.
+            for thought in (True, False):
+                if (index, thought) in carry:
+                    _append_text(candidate, de_redact(carry.pop((index, thought))), thought)
             emit = True
 
     if emit or "usageMetadata" in inner or "promptFeedback" in inner:
