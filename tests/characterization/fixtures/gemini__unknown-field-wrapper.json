@@ -1,0 +1,52 @@
+{
+  "case": "gemini/unknown-field-wrapper",
+  "module": "gemini",
+  "provider": "gemini",
+  "request": {
+    "body": {
+      "futureField": "zz-test-host.invalid",
+      "model": "gemini-4-neon",
+      "project": "test-project",
+      "request": {
+        "contents": []
+      }
+    },
+    "headers": {
+      "authorization": "Bearer ya29.test",
+      "content-type": "application/json",
+      "user-agent": "GeminiCLI/0.74.1/gemini-4-neon (linux; x64)",
+      "x-unrelated": "should-not-forward"
+    },
+    "method": "POST",
+    "path": "/v1internal:generateContent"
+  },
+  "response": {
+    "body": {
+      "response": {
+        "candidates": []
+      }
+    },
+    "headers": {
+      "content-type": "application/json"
+    },
+    "status": 200
+  },
+  "upstream": {
+    "body": {
+      "futureField": "<ZZTESTREF_1>",
+      "model": "gemini-4-neon",
+      "project": "test-project",
+      "request": {
+        "contents": []
+      }
+    },
+    "headers": {
+      "accept": "*/*",
+      "authorization": "Bearer ya29.test",
+      "content-type": "application/json",
+      "user-agent": "GeminiCLI/0.74.1/gemini-4-neon (linux; x64)"
+    },
+    "method": "POST",
+    "path": "/code-assist/v1internal:generateContent"
+  }
+}

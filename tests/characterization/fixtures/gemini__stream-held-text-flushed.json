@@ -1,0 +1,60 @@
+{
+  "case": "gemini/stream-held-text-flushed",
+  "module": "gemini",
+  "provider": "gemini",
+  "request": {
+    "body": {
+      "contents": [
+        {
+          "parts": [
+            {
+              "text": "compare"
+            }
+          ],
+          "role": "user"
+        }
+      ]
+    },
+    "headers": {
+      "content-type": "application/json",
+      "user-agent": "GeminiCLI/0.74.1/gemini-4-neon (linux; x64)",
+      "x-goog-api-client": "google-genai-sdk/1.30.0 gl-node/v24.22.2",
+      "x-goog-api-key": "test-key",
+      "x-unrelated": "should-not-forward"
+    },
+    "method": "POST",
+    "path": "/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse"
+  },
+  "response": {
+    "headers": {
+      "cache-control": "no-cache",
+      "connection": "keep-alive",
+      "content-type": "text/event-stream; charset=utf-8"
+    },
+    "sse": "data: {\"candidates\": [{\"index\": 0, \"content\": {\"role\": \"model\", \"parts\": [{\"text\": \"true when i \"}]}}]}\n\ndata: {\"candidates\": [{\"index\": 0, \"finishReason\": \"STOP\", \"content\": {\"role\": \"model\", \"parts\": [{\"text\": \"<N\"}]}}]}\n\ndata: [DONE]\n\n",
+    "status": 200
+  },
+  "upstream": {
+    "body": {
+      "contents": [
+        {
+          "parts": [
+            {
+              "text": "compare"
+            }
+          ],
+          "role": "user"
+        }
+      ]
+    },
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/json",
+      "user-agent": "GeminiCLI/0.74.1/gemini-4-neon (linux; x64)",
+      "x-goog-api-client": "google-genai-sdk/1.30.0 gl-node/v24.22.2",
+      "x-goog-api-key": "test-key"
+    },
+    "method": "POST",
+    "path": "/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse"
+  }
+}

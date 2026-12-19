@@ -1,0 +1,74 @@
+{
+  "case": "gemini/unknown-field-tool",
+  "module": "gemini",
+  "provider": "gemini",
+  "request": {
+    "body": {
+      "contents": [],
+      "tools": [
+        {
+          "function_declarations": [
+            {
+              "description": "zz-test-host.invalid",
+              "name": "ping"
+            }
+          ]
+        },
+        {
+          "googleSearch": {
+            "note": "zz-test-host.invalid"
+          }
+        },
+        "zz-test-host.invalid"
+      ]
+    },
+    "headers": {
+      "content-type": "application/json",
+      "user-agent": "GeminiCLI/0.74.1/gemini-4-neon (linux; x64)",
+      "x-goog-api-client": "google-genai-sdk/1.30.0 gl-node/v24.22.2",
+      "x-goog-api-key": "test-key",
+      "x-unrelated": "should-not-forward"
+    },
+    "method": "POST",
+    "path": "/v1beta/models/gemini-4-neon:generateContent"
+  },
+  "response": {
+    "body": {
+      "candidates": []
+    },
+    "headers": {
+      "content-type": "application/json"
+    },
+    "status": 200
+  },
+  "upstream": {
+    "body": {
+      "contents": [],
+      "tools": [
+        {
+          "function_declarations": [
+            {
+              "description": "<ZZTESTREF_1>",
+              "name": "ping"
+            }
+          ]
+        },
+        {
+          "googleSearch": {
+            "note": "<ZZTESTREF_1>"
+          }
+        },
+        "<ZZTESTREF_1>"
+      ]
+    },
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/json",
+      "user-agent": "GeminiCLI/0.74.1/gemini-4-neon (linux; x64)",
+      "x-goog-api-client": "google-genai-sdk/1.30.0 gl-node/v24.22.2",
+      "x-goog-api-key": "test-key"
+    },
+    "method": "POST",
+    "path": "/v1beta/models/gemini-4-neon:generateContent"
+  }
+}

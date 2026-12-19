@@ -1,0 +1,64 @@
+{
+  "case": "gemini/code-assist-count-tokens",
+  "module": "gemini",
+  "provider": "gemini",
+  "request": {
+    "body": {
+      "request": {
+        "contents": [
+          {
+            "parts": [
+              {
+                "text": "count zz-test-host.invalid"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "models/gemini-4-neon"
+      }
+    },
+    "headers": {
+      "authorization": "Bearer ya29.test",
+      "content-type": "application/json",
+      "user-agent": "GeminiCLI/0.74.1/gemini-4-neon (linux; x64)",
+      "x-unrelated": "should-not-forward"
+    },
+    "method": "POST",
+    "path": "/v1internal:countTokens"
+  },
+  "response": {
+    "body": {
+      "totalTokens": 3
+    },
+    "headers": {
+      "content-type": "application/json"
+    },
+    "status": 200
+  },
+  "upstream": {
+    "body": {
+      "request": {
+        "contents": [
+          {
+            "parts": [
+              {
+                "text": "count <ZZTESTREF_1>"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "models/gemini-4-neon"
+      }
+    },
+    "headers": {
+      "accept": "*/*",
+      "authorization": "Bearer ya29.test",
+      "content-type": "application/json",
+      "user-agent": "GeminiCLI/0.74.1/gemini-4-neon (linux; x64)"
+    },
+    "method": "POST",
+    "path": "/code-assist/v1internal:countTokens"
+  }
+}
