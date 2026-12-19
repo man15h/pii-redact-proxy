@@ -1,1 +1,54 @@
 # pii-redact-proxy
+
+A redacting reverse proxy that sits between an agent and a model provider. It
+replaces sensitive strings with stable placeholders on the way out and restores
+them on the way back, so a provider never sees the real values and the agent
+never sees a placeholder.
+
+It started as three near-duplicate FastAPI apps, one per provider. This repo
+replaces them with one redaction core and one plugin per wire format, and the
+characterization fixtures pin it to what those apps did on the wire.
+
+## Shape
+
+```
+pii_redact_proxy/
+  core/        session, redactor, recognizers, JSON traversal, ops routes
+  providers/   anthropic, chatgpt, grok — behind one protocol
+  __main__.py  PROVIDER=<name> selects the plugin
+tests/
+  characterization/   golden fixtures + the recorder that produced them
+  import_check.py     every import line, with only presidio stubbed
+```
+
+```sh
+PROVIDER=anthropic python -m pii_redact_proxy
+PROVIDER=grok PORT=8083 python -m pii_redact_proxy
+PROVIDER=chatgpt PORT=8084 python -m pii_redact_proxy
+```
+
+`config.yml` is not in the image. It lists what to redact (domains,
+hostnames, usernames, paths, static mappings), so it stays with the
+deployment and is mounted at `/app/config.yml`.
+
+Providers differ in wire format and upstream, not in redaction. `grok` is the
+OpenAI Chat Completions format pointed at xAI, with Grok Build's own header
+family forwarded by prefix and a catch-all that refuses anything but GET on
+paths it has no handler for. `chatgpt` is the OpenAI Responses API format
+pointed at `chatgpt.com` instead of `api.openai.com`, with the codex-specific
+auth headers forwarded wholesale rather than allowlisted (see the module
+docstring for why) and the same GET-only catch-all as Grok.
+
+## Tests
+
+The code carries PII correctness, and the parts that matter were hardened by
+review before they had tests. So the fixtures were recorded from the original
+apps *before* anything moved, and every change has to reproduce them byte for
+byte. How to run them: `tests/characterization/README.md`.
+
+## Build
+
+`.github/workflows/build.yml` runs the import check and the fixtures on every
+pull request and push. A push to `main` then builds `linux/amd64` and pushes
+`ghcr.io/<owner>/<repo>` as `sha-<commit>` and `latest`; the job summary
+prints the digest to pin. Nothing here deploys.
