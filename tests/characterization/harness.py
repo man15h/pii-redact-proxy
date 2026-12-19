@@ -187,6 +187,10 @@ def load_app(app_path, case, upstream_url):
         return mod.app
 
     os.environ["UPSTREAM_BASE_URL"] = upstream_url
+    # Gemini's second upstream (Code Assist) has its own override, on purpose:
+    # it never follows UPSTREAM_BASE_URL. Set it too, or a gemini case would
+    # reach the real host.
+    os.environ["CODE_ASSIST_BASE_URL"] = upstream_url
     from pii_redact_proxy import build_app
     return build_app(case["provider"])
 

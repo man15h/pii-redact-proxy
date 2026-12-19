@@ -1,0 +1,19 @@
+{
+  "case": "gemini/ops-mappings-clear",
+  "module": "gemini",
+  "provider": "gemini",
+  "request": {
+    "method": "POST",
+    "path": "/mappings/clear"
+  },
+  "response": {
+    "body": {
+      "status": "cleared"
+    },
+    "headers": {
+      "content-type": "application/json"
+    },
+    "status": 200
+  },
+  "upstream": {}
+}

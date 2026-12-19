@@ -13,7 +13,7 @@ That is the baseline, not a harness fault.
 When it is fixed the fixture changes, and the diff is the point: a golden that
 moves is a decision someone made, a golden that moves silently is a leak.
 
-Anthropic, Grok and ChatGPT are covered here. The Grok and ChatGPT goldens
+Anthropic, Grok, ChatGPT and Gemini are covered here. The Grok and ChatGPT goldens
 were recorded from the legacy apps, not from this repo — the same rule either way: a
 fixture recorded from the port proves only that the port agrees with itself.
 Grok came from the reviewed feat/grok-pii-proxy branch (405277d, module
@@ -75,6 +75,27 @@ _GROK_HEADERS = {
 _CHATGPT_HEADERS = {
     "authorization": "Bearer sk-test",
     "content-type": "application/json",
+    "x-unrelated": "should-not-forward",
+}
+
+# The header names Gemini CLI 0.74.1 sends on the API-key surface, from a
+# capture with `GOOGLE_GEMINI_BASE_URL` on a listener; the values are stand-ins.
+# The key and the SDK's client tag are both in the `x-goog-` family, which the
+# provider forwards by prefix.
+_GEMINI_HEADERS = {
+    "content-type": "application/json",
+    "user-agent": "GeminiCLI/0.74.1/gemini-4-neon (linux; x64)",
+    "x-goog-api-client": "google-genai-sdk/1.30.0 gl-node/v24.22.2",
+    "x-goog-api-key": "test-key",
+    "x-unrelated": "should-not-forward",
+}
+
+# The login surface, read from the CLI source rather than captured: a bearer
+# token instead of the key.
+_CODE_ASSIST_HEADERS = {
+    "authorization": "Bearer ya29.test",
+    "content-type": "application/json",
+    "user-agent": "GeminiCLI/0.74.1/gemini-4-neon (linux; x64)",
     "x-unrelated": "should-not-forward",
 }
 
@@ -463,6 +484,184 @@ CASES = [
         },
         "upstream_response": {"plugins": []},
     },
+    # Gemini has no legacy app to record from; these goldens are hand-written
+    # to what the provider is meant to do, like the PUT cases above. `module`
+    # names no flat file, so the reference leg cannot run them.
+    {
+        # Every prose-carrying shape: a systemInstruction, a user text part, a
+        # model functionCall whose args name the host, the functionResponse,
+        # and a declaration whose description does. Names and the thought
+        # signature must arrive untouched. The reply carries the placeholder
+        # in text and in a call's args.
+        "name": "gemini/generate-content-non-streaming",
+        "provider": "gemini",
+        "module": "gemini",
+        "request": {
+            "method": "POST",
+            "path": "/v1beta/models/gemini-4-neon:generateContent",
+            "headers": _GEMINI_HEADERS,
+            "body": {
+                "systemInstruction": {"parts": [{"text": f"deploy to {SECRET}"}]},
+                "contents": [
+                    {"role": "user", "parts": [{"text": f"check {SECRET}"}]},
+                    {"role": "model", "parts": [
+                        {"functionCall": {"name": "ping", "args": {"h": SECRET}},
+                         "thoughtSignature": "c2ln"}]},
+                    {"role": "user", "parts": [
+                        {"functionResponse": {"name": "ping",
+                                              "response": {"output": f"pong from {SECRET}"}}}]},
+                ],
+                "tools": [{"functionDeclarations": [{
+                    "name": "ping",
+                    "description": f"pings {SECRET}",
+                    "parametersJsonSchema": {"type": "object"}}]}],
+            },
+        },
+        "upstream_response": {
+            "candidates": [{"index": 0, "finishReason": "STOP", "content": {
+                "role": "model",
+                "parts": [{"text": f"reached {PLACEHOLDER}"},
+                          {"functionCall": {"name": "ping", "args": {"h": PLACEHOLDER}}}],
+            }}],
+            "usageMetadata": {"totalTokenCount": 7},
+        },
+    },
+    {
+        # The placeholder is split across two text events and must be held
+        # back, then completed. Function calls arrive whole on this wire, so
+        # the call's args are de-redacted on the event that carries them.
+        "name": "gemini/stream-generate-content-split-placeholder",
+        "provider": "gemini",
+        "module": "gemini",
+        "stream": True,
+        "request": {
+            "method": "POST",
+            "path": "/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse",
+            "headers": _GEMINI_HEADERS,
+            "body": {"contents": [{"role": "user", "parts": [{"text": f"where is {SECRET}"}]}]},
+        },
+        "upstream_response": [
+            {"candidates": [{"index": 0, "content": {"role": "model", "parts": [
+                {"text": "host is <ZZTESTREF_"}]}}]},
+            {"candidates": [{"index": 0, "content": {"role": "model", "parts": [
+                {"text": "1> ok"}]}}]},
+            {"candidates": [{"index": 0, "finishReason": "STOP", "content": {"role": "model", "parts": [
+                {"functionCall": {"name": "ping", "args": {"h": PLACEHOLDER}}}]}}],
+             "usageMetadata": {"totalTokenCount": 7}},
+        ],
+    },
+    {
+        # The login surface: the same request inside Code Assist's wrapper.
+        # Only `request` is redacted — model, project and prompt id are
+        # routing — and replies are unwrapped from `response`.
+        "name": "gemini/code-assist-stream-split-placeholder",
+        "provider": "gemini",
+        "module": "gemini",
+        "stream": True,
+        "request": {
+            "method": "POST",
+            "path": "/v1internal:streamGenerateContent?alt=sse",
+            "headers": _CODE_ASSIST_HEADERS,
+            "body": {
+                "model": "gemini-4-neon",
+                "project": "test-project",
+                "user_prompt_id": "p-1",
+                "request": {
+                    "contents": [{"role": "user", "parts": [{"text": f"where is {SECRET}"}]}],
+                    "session_id": "s-1",
+                },
+            },
+        },
+        "upstream_response": [
+            {"response": {"candidates": [{"index": 0, "content": {"role": "model", "parts": [
+                {"text": "host is <ZZTESTREF_"}]}}]}, "traceId": "t-1"},
+            {"response": {"candidates": [{"index": 0, "finishReason": "STOP", "content": {
+                "role": "model", "parts": [{"text": "1> ok"}]}}]}, "traceId": "t-1"},
+        ],
+    },
+    {
+        # A Code Assist setup call: project id and client metadata, no
+        # prose. Forwarded as is, by name, with the header allowlist.
+        "name": "gemini/code-assist-setup-forwarded",
+        "provider": "gemini",
+        "module": "gemini",
+        "request": {
+            "method": "POST",
+            "path": "/v1internal:loadCodeAssist",
+            "headers": _CODE_ASSIST_HEADERS,
+            "body": {"cloudaicompanionProject": "test-project",
+                     "metadata": {"ideType": "IDE_UNSPECIFIED", "pluginType": "GEMINI"}},
+        },
+        "upstream_response": {"currentTier": {"id": "standard-tier"}},
+    },
+    {
+        # FAIL-CLOSED: a Code Assist generate call without the `request`
+        # wrapper has nothing in the shape we redact, so it is refused rather
+        # than forwarded as is.
+        "name": "gemini/code-assist-unwrapped-refused",
+        "provider": "gemini",
+        "module": "gemini",
+        "request": {
+            "method": "POST",
+            "path": "/v1internal:generateContent",
+            "headers": _CODE_ASSIST_HEADERS,
+            "body": {"model": "gemini-4-neon",
+                     "contents": [{"role": "user", "parts": [{"text": SECRET}]}]},
+        },
+        "upstream_response": {"should": "not be reached"},
+    },
+    {
+        # FAIL-CLOSED: a models action with no redacting handler.
+        "name": "gemini/unhandled-model-action-blocked",
+        "provider": "gemini",
+        "module": "gemini",
+        "request": {
+            "method": "POST",
+            "path": "/v1beta/models/gemini-4-neon:embedContent",
+            "headers": _GEMINI_HEADERS,
+            "body": {"content": {"parts": [{"text": SECRET}]}},
+        },
+        "upstream_response": {"should": "not be reached"},
+    },
+    {
+        # FAIL-CLOSED: a Code Assist method that is neither redacted nor on
+        # the setup list.
+        "name": "gemini/unhandled-code-assist-blocked",
+        "provider": "gemini",
+        "module": "gemini",
+        "request": {
+            "method": "POST",
+            "path": "/v1internal:someFutureMethod",
+            "headers": _CODE_ASSIST_HEADERS,
+            "body": {"note": f"secret is {SECRET}"},
+        },
+        "upstream_response": {"should": "not be reached"},
+    },
+    {
+        # FAIL-CLOSED: the catch-all, other verb.
+        "name": "gemini/unhandled-put-blocked",
+        "provider": "gemini",
+        "module": "gemini",
+        "request": {
+            "method": "PUT",
+            "path": "/v1beta/files/f-1",
+            "headers": _GEMINI_HEADERS,
+            "body": {"note": f"secret is {SECRET}"},
+        },
+        "upstream_response": {"should": "not be reached"},
+    },
+    {
+        # GET passes through with every header, like ChatGPT's catch-all.
+        "name": "gemini/models-get-forwarded",
+        "provider": "gemini",
+        "module": "gemini",
+        "request": {
+            "method": "GET",
+            "path": "/v1beta/models",
+            "headers": _GEMINI_HEADERS,
+        },
+        "upstream_response": {"models": [{"name": "models/gemini-4-neon"}]},
+    },
 ]
 
 
@@ -480,7 +679,7 @@ _OPS_ROUTES = [
 ]
 
 for _provider, _module in (("anthropic", "main"), ("grok", "openai_main"),
-                           ("chatgpt", "chatgpt_main")):
+                           ("chatgpt", "chatgpt_main"), ("gemini", "gemini")):
     for _label, _method, _path in _OPS_ROUTES:
         CASES.append({
             "name": f"{_provider}/ops-{_label}",

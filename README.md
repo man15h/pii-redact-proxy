@@ -14,7 +14,7 @@ characterization fixtures pin it to what those apps did on the wire.
 ```
 pii_redact_proxy/
   core/        session, redactor, recognizers, JSON traversal, ops routes
-  providers/   anthropic, chatgpt, grok — behind one protocol
+  providers/   anthropic, chatgpt, gemini, grok — behind one protocol
   __main__.py  PROVIDER=<name> selects the plugin
 tests/
   characterization/   golden fixtures + the recorder that produced them
@@ -25,6 +25,7 @@ tests/
 PROVIDER=anthropic python -m pii_redact_proxy
 PROVIDER=grok PORT=8083 python -m pii_redact_proxy
 PROVIDER=chatgpt PORT=8084 python -m pii_redact_proxy
+PROVIDER=gemini PORT=8085 python -m pii_redact_proxy
 ```
 
 `config.yml` is not in the image. It lists what to redact (domains,
@@ -39,12 +40,28 @@ pointed at `chatgpt.com` instead of `api.openai.com`, with the codex-specific
 auth headers forwarded wholesale rather than allowlisted (see the module
 docstring for why) and the same GET-only catch-all as Grok.
 
+`gemini` serves both surfaces the Gemini CLI uses, so one proxy covers either
+way the CLI signs in:
+
+| CLI auth (`selectedType`) | Point the CLI here with | Upstream | Paths |
+|---|---|---|---|
+| `gemini-api-key` | `GOOGLE_GEMINI_BASE_URL` | `generativelanguage.googleapis.com` | `/v1beta/models/<model>:{generateContent,streamGenerateContent,countTokens}` |
+| `oauth-personal` | `CODE_ASSIST_ENDPOINT` | `cloudcode-pa.googleapis.com` | `/v1internal:<method>` |
+
+Both CLI variables accept a plain `http://` URL to any host. `UPSTREAM_BASE_URL`
+moves the first upstream and `CODE_ASSIST_BASE_URL` the second. They are
+independent on purpose: if Code Assist followed the API override, Google OAuth
+tokens would go to whatever host that override names. Code Assist's setup methods (`loadCodeAssist`,
+`onboardUser`, quota and settings calls) carry no prompt text and are forwarded
+unchanged, by name. Every other non-GET path is refused, as in Grok.
+
 ## Tests
 
 The code carries PII correctness, and the parts that matter were hardened by
 review before they had tests. So the fixtures were recorded from the original
 apps *before* anything moved, and every change has to reproduce them byte for
-byte. How to run them: `tests/characterization/README.md`.
+byte. Gemini never had an original app, so its fixtures are hand-written to
+the intended behaviour. How to run them: `tests/characterization/README.md`.
 
 ## Build
 

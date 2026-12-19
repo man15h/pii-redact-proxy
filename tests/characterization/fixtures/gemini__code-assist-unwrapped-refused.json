@@ -1,0 +1,42 @@
+{
+  "case": "gemini/code-assist-unwrapped-refused",
+  "module": "gemini",
+  "provider": "gemini",
+  "request": {
+    "body": {
+      "contents": [
+        {
+          "parts": [
+            {
+              "text": "zz-test-host.invalid"
+            }
+          ],
+          "role": "user"
+        }
+      ],
+      "model": "gemini-4-neon"
+    },
+    "headers": {
+      "authorization": "Bearer ya29.test",
+      "content-type": "application/json",
+      "user-agent": "GeminiCLI/0.74.1/gemini-4-neon (linux; x64)",
+      "x-unrelated": "should-not-forward"
+    },
+    "method": "POST",
+    "path": "/v1internal:generateContent"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": 400,
+        "message": "Expected a JSON object request; not forwarded.",
+        "status": "INVALID_ARGUMENT"
+      }
+    },
+    "headers": {
+      "content-type": "application/json"
+    },
+    "status": 400
+  },
+  "upstream": {}
+}

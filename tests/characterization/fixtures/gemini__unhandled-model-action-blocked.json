@@ -1,0 +1,39 @@
+{
+  "case": "gemini/unhandled-model-action-blocked",
+  "module": "gemini",
+  "provider": "gemini",
+  "request": {
+    "body": {
+      "content": {
+        "parts": [
+          {
+            "text": "zz-test-host.invalid"
+          }
+        ]
+      }
+    },
+    "headers": {
+      "content-type": "application/json",
+      "user-agent": "GeminiCLI/0.74.1/gemini-4-neon (linux; x64)",
+      "x-goog-api-client": "google-genai-sdk/1.30.0 gl-node/v24.22.2",
+      "x-goog-api-key": "test-key",
+      "x-unrelated": "should-not-forward"
+    },
+    "method": "POST",
+    "path": "/v1beta/models/gemini-4-neon:embedContent"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": 501,
+        "message": "POST /v1beta/models/gemini-4-neon:embedContent is not handled by the PII redaction proxy. Unrecognised POST paths are blocked rather than forwarded unredacted.",
+        "status": "UNIMPLEMENTED"
+      }
+    },
+    "headers": {
+      "content-type": "application/json"
+    },
+    "status": 501
+  },
+  "upstream": {}
+}
