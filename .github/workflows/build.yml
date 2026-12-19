@@ -36,8 +36,10 @@ jobs:
           # do NOT stub. import_check.py stubs presidio only, so anything else
           # in requirements.txt that a module imports at top level has to be
           # installed here or the check reports a package failure for what is
-          # really a missing dependency. uvicorn is __main__.py's.
-          pip install -q fastapi httpx pyyaml uvicorn
+          # really a missing dependency. uvicorn is __main__.py's. Versions
+          # come from requirements.txt: the goldens record httpx's
+          # user-agent, so a newer httpx alone turns them red.
+          pip install -q $(grep -E '^(fastapi|httpx|pyyaml|uvicorn)==' requirements.txt)
           python tests/import_check.py
           cd tests/characterization
           # Against this tree only. Verifying the original apps needs a
