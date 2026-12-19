@@ -82,26 +82,15 @@ def build_recognizers(config: dict) -> list[PatternRecognizer]:
             ],
         ))
 
-    # API key / token recognizer (catches common secret patterns in tool results)
+    # Email addresses. Restored like any entity, so the client gets its own
+    # address back. Not Presidio's built-in EMAIL_ADDRESS, which validates the
+    # TLD through tldextract; a plain pattern behaves the same offline.
+    # API keys and tokens are not here any more: they are never restored, so
+    # they live in secret_patterns.py, outside the mapper.
     recognizers.append(PatternRecognizer(
-        supported_entity="API_TOKEN",
+        supported_entity="EMAIL",
         patterns=[
-            # Anthropic API keys
-            Pattern("anthropic_key", r"\bsk-ant-api\w{2}-[\w\-]{20,}\b", 0.95),
-            # OpenAI-style keys
-            Pattern("openai_key", r"\bsk-[A-Za-z0-9]{20,}\b", 0.85),
-            # GitHub tokens (classic & fine-grained)
-            Pattern("github_token", r"\b(?:ghp|gho|ghs|ghu|github_pat)_[A-Za-z0-9_]{20,}\b", 0.95),
-            # GitLab tokens
-            Pattern("gitlab_token", r"\bglpat-[A-Za-z0-9\-_]{20,}\b", 0.95),
-            # AWS access keys
-            Pattern("aws_key", r"\bAKIA[A-Z0-9]{16}\b", 0.95),
-            # Generic bearer/auth tokens (long base64-ish strings after common prefixes).
-            # [ \t] only — \s matched newlines, fusing a trailing "token" word with an
-            # unrelated string on the next line and storing the over-matched span in the
-            # mapper (seen live: "token\n<40-hex>" mappings that replayed swallowed
-            # adjacent text into later de-redactions).
-            Pattern("bearer_token", r"(?i)(?:bearer|token|authorization)[: \t]+[A-Za-z0-9\-_\.]{30,}", 0.8),
+            Pattern("email", r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}\b", 0.9),
         ],
     ))
 

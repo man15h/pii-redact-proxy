@@ -17,6 +17,7 @@ from presidio_anonymizer.entities import OperatorConfig
 # legacy file, in the same class as recognizers.py's load_config hunk — and it
 # is the one the byte-identical invariant was hiding.
 from .recognizers import load_config, build_recognizers
+from .secret_patterns import redact_secrets
 from .session import mapper
 
 logger = logging.getLogger(__name__)
@@ -29,7 +30,7 @@ CUSTOM_ENTITIES = [
     "INTERNAL_HOSTNAME",
     "CUSTOM_USERNAME",
     "SENSITIVE_PATH",
-    "API_TOKEN",
+    "EMAIL",
 ]
 
 # Load config and build recognizers once at import time
@@ -127,7 +128,15 @@ def _redact_uncached(text: str) -> str:
     # Step 1: Static mappings
     text, _ = _apply_static_mappings(text)
 
-    # Step 2: Presidio analysis (only our custom entities)
+    # Step 2: Secrets, by shape and by name. A fixed label, no mapper entry, so
+    # nothing can bring them back. After the static mappings, so a configured
+    # value keeps the label it has always had.
+    text, kinds = redact_secrets(text)
+    for kind in kinds:
+        # The kind only: even a prefix of a secret is too much for the logs.
+        logger.info("Redacted secret: %s", kind)
+
+    # Step 3: Presidio analysis (only our custom entities)
     results = _analyzer.analyze(
         text=text,
         entities=CUSTOM_ENTITIES,
@@ -137,7 +146,7 @@ def _redact_uncached(text: str) -> str:
     if not results:
         return text
 
-    # Step 3: Sort by start position (descending) to replace from end
+    # Step 4: Sort by start position (descending) to replace from end
     results.sort(key=lambda r: r.start, reverse=True)
 
     # Deduplicate overlapping spans — keep highest score

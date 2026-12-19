@@ -5,6 +5,15 @@ replaces sensitive strings with stable placeholders on the way out and restores
 them on the way back, so a provider never sees the real values and the agent
 never sees a placeholder.
 
+Secrets are the exception: they are replaced and never restored. A token or
+key matched by its shape, or the value of a `NAME=value` / `NAME: value` line
+whose name ends in `TOKEN`, `KEY`, `SECRET` or `PASSWORD`, becomes a fixed
+label such as `<SECRET_NOSTR_KEY>` or `<SECRET_VALUE>`. Nothing is stored for
+it, so a client that writes the label gets the label, not someone else's
+secret. The patterns are in `core/secret_patterns.py`; no value has to be
+configured for them. Not caught: a 40-hex token or a 64-hex key printed on
+its own, which looks like a commit hash or an event id.
+
 It started as three near-duplicate FastAPI apps, one per provider. This repo
 replaces them with one redaction core and one plugin per wire format, and the
 characterization fixtures pin it to what those apps did on the wire.
@@ -19,6 +28,7 @@ pii_redact_proxy/
 tests/
   characterization/   golden fixtures + the recorder that produced them
   import_check.py     every import line, with only presidio stubbed
+  redaction_check.py  goldens for what is redacted and what comes back
 ```
 
 ```sh
@@ -70,9 +80,14 @@ apps *before* anything moved, and every change has to reproduce them byte for
 byte. Gemini never had an original app, so its fixtures are hand-written to
 the intended behaviour. How to run them: `tests/characterization/README.md`.
 
+The fixtures stub the redactor, so what it redacts has its own goldens in
+`tests/redaction_check.py`, run with the real Presidio: every secret pattern
+on the way out, its label left alone on the way back, an email restored, and
+both through a stream split mid-placeholder. Its docstring says how to run it.
+
 ## Build
 
-`.github/workflows/build.yml` runs the import check and the fixtures on every
-pull request and push. A push to `main` then builds `linux/amd64` and pushes
-`ghcr.io/<owner>/<repo>` as `sha-<commit>` and `latest`; the job summary
-prints the digest to pin. Nothing here deploys.
+`.github/workflows/build.yml` runs the import check, the fixtures and the
+redaction goldens on every pull request and push. A push to `main` then
+builds `linux/amd64` and pushes `ghcr.io/<owner>/<repo>` as `sha-<commit>` and
+`latest`; the job summary prints the digest to pin. Nothing here deploys.

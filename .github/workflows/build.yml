@@ -46,10 +46,32 @@ jobs:
           # checkout of them, which this job does not have.
           python characterize.py verify --app-path ../..
 
+  # The fixtures stub the redactor, so they cannot say what gets redacted.
+  # This runs the real one, Presidio and spaCy included, against hand-written
+  # goldens: every secret pattern, that a secret's label never comes back,
+  # and an email that does. Slower to install, so its own job, beside them.
+  redaction:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Check the redaction goldens
+        run: |
+          pip install -q -r requirements.txt
+          python -m spacy download en_core_web_sm
+          python tests/redaction_check.py
+
   # amd64 only: every consumer so far is amd64, and an emulated arm64 leg
   # would be build time producing an artefact nobody pulls.
   build-push:
-    needs: fixtures
+    needs: [fixtures, redaction]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
