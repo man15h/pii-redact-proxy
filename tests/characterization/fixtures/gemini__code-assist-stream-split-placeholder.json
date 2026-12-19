@@ -1,0 +1,70 @@
+{
+  "case": "gemini/code-assist-stream-split-placeholder",
+  "module": "gemini",
+  "provider": "gemini",
+  "request": {
+    "body": {
+      "model": "gemini-4-neon",
+      "project": "test-project",
+      "request": {
+        "contents": [
+          {
+            "parts": [
+              {
+                "text": "where is zz-test-host.invalid"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "session_id": "s-1"
+      },
+      "user_prompt_id": "p-1"
+    },
+    "headers": {
+      "authorization": "Bearer ya29.test",
+      "content-type": "application/json",
+      "user-agent": "GeminiCLI/0.74.1/gemini-4-neon (linux; x64)",
+      "x-unrelated": "should-not-forward"
+    },
+    "method": "POST",
+    "path": "/v1internal:streamGenerateContent?alt=sse"
+  },
+  "response": {
+    "headers": {
+      "cache-control": "no-cache",
+      "connection": "keep-alive",
+      "content-type": "text/event-stream; charset=utf-8"
+    },
+    "sse": "data: {\"response\": {\"candidates\": [{\"index\": 0, \"content\": {\"role\": \"model\", \"parts\": [{\"text\": \"host is \"}]}}]}, \"traceId\": \"t-1\"}\n\ndata: {\"response\": {\"candidates\": [{\"index\": 0, \"finishReason\": \"STOP\", \"content\": {\"role\": \"model\", \"parts\": [{\"text\": \"zz-test-host.invalid ok\"}]}}]}, \"traceId\": \"t-1\"}\n\ndata: [DONE]\n\n",
+    "status": 200
+  },
+  "upstream": {
+    "body": {
+      "model": "gemini-4-neon",
+      "project": "test-project",
+      "request": {
+        "contents": [
+          {
+            "parts": [
+              {
+                "text": "where is <ZZTESTREF_1>"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "session_id": "s-1"
+      },
+      "user_prompt_id": "p-1"
+    },
+    "headers": {
+      "accept": "*/*",
+      "authorization": "Bearer ya29.test",
+      "content-type": "application/json",
+      "user-agent": "GeminiCLI/0.74.1/gemini-4-neon (linux; x64)"
+    },
+    "method": "POST",
+    "path": "/v1internal:streamGenerateContent?alt=sse"
+  }
+}

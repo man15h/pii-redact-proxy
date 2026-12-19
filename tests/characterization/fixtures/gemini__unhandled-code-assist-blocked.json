@@ -1,0 +1,32 @@
+{
+  "case": "gemini/unhandled-code-assist-blocked",
+  "module": "gemini",
+  "provider": "gemini",
+  "request": {
+    "body": {
+      "note": "secret is zz-test-host.invalid"
+    },
+    "headers": {
+      "authorization": "Bearer ya29.test",
+      "content-type": "application/json",
+      "user-agent": "GeminiCLI/0.74.1/gemini-4-neon (linux; x64)",
+      "x-unrelated": "should-not-forward"
+    },
+    "method": "POST",
+    "path": "/v1internal:someFutureMethod"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": 501,
+        "message": "POST /v1internal:someFutureMethod is not handled by the PII redaction proxy. Unrecognised POST paths are blocked rather than forwarded unredacted.",
+        "status": "UNIMPLEMENTED"
+      }
+    },
+    "headers": {
+      "content-type": "application/json"
+    },
+    "status": 501
+  },
+  "upstream": {}
+}

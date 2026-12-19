@@ -1,0 +1,178 @@
+{
+  "case": "gemini/generate-content-non-streaming",
+  "module": "gemini",
+  "provider": "gemini",
+  "request": {
+    "body": {
+      "contents": [
+        {
+          "parts": [
+            {
+              "text": "check zz-test-host.invalid"
+            }
+          ],
+          "role": "user"
+        },
+        {
+          "parts": [
+            {
+              "functionCall": {
+                "args": {
+                  "h": "zz-test-host.invalid"
+                },
+                "name": "ping"
+              },
+              "thoughtSignature": "c2ln"
+            }
+          ],
+          "role": "model"
+        },
+        {
+          "parts": [
+            {
+              "functionResponse": {
+                "name": "ping",
+                "response": {
+                  "output": "pong from zz-test-host.invalid"
+                }
+              }
+            }
+          ],
+          "role": "user"
+        }
+      ],
+      "systemInstruction": {
+        "parts": [
+          {
+            "text": "deploy to zz-test-host.invalid"
+          }
+        ]
+      },
+      "tools": [
+        {
+          "functionDeclarations": [
+            {
+              "description": "pings zz-test-host.invalid",
+              "name": "ping",
+              "parametersJsonSchema": {
+                "type": "object"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "headers": {
+      "content-type": "application/json",
+      "user-agent": "GeminiCLI/0.74.1/gemini-4-neon (linux; x64)",
+      "x-goog-api-client": "google-genai-sdk/1.30.0 gl-node/v24.22.2",
+      "x-goog-api-key": "test-key",
+      "x-unrelated": "should-not-forward"
+    },
+    "method": "POST",
+    "path": "/v1beta/models/gemini-4-neon:generateContent"
+  },
+  "response": {
+    "body": {
+      "candidates": [
+        {
+          "content": {
+            "parts": [
+              {
+                "text": "reached zz-test-host.invalid"
+              },
+              {
+                "functionCall": {
+                  "args": {
+                    "h": "zz-test-host.invalid"
+                  },
+                  "name": "ping"
+                }
+              }
+            ],
+            "role": "model"
+          },
+          "finishReason": "STOP",
+          "index": 0
+        }
+      ],
+      "usageMetadata": {
+        "totalTokenCount": 7
+      }
+    },
+    "headers": {
+      "content-type": "application/json"
+    },
+    "status": 200
+  },
+  "upstream": {
+    "body": {
+      "contents": [
+        {
+          "parts": [
+            {
+              "text": "check <ZZTESTREF_1>"
+            }
+          ],
+          "role": "user"
+        },
+        {
+          "parts": [
+            {
+              "functionCall": {
+                "args": {
+                  "h": "<ZZTESTREF_1>"
+                },
+                "name": "ping"
+              },
+              "thoughtSignature": "c2ln"
+            }
+          ],
+          "role": "model"
+        },
+        {
+          "parts": [
+            {
+              "functionResponse": {
+                "name": "ping",
+                "response": {
+                  "output": "pong from <ZZTESTREF_1>"
+                }
+              }
+            }
+          ],
+          "role": "user"
+        }
+      ],
+      "systemInstruction": {
+        "parts": [
+          {
+            "text": "deploy to <ZZTESTREF_1>"
+          }
+        ]
+      },
+      "tools": [
+        {
+          "functionDeclarations": [
+            {
+              "description": "pings <ZZTESTREF_1>",
+              "name": "ping",
+              "parametersJsonSchema": {
+                "type": "object"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/json",
+      "user-agent": "GeminiCLI/0.74.1/gemini-4-neon (linux; x64)",
+      "x-goog-api-client": "google-genai-sdk/1.30.0 gl-node/v24.22.2",
+      "x-goog-api-key": "test-key"
+    },
+    "method": "POST",
+    "path": "/v1beta/models/gemini-4-neon:generateContent"
+  }
+}

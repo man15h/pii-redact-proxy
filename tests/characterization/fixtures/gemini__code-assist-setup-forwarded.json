@@ -1,0 +1,50 @@
+{
+  "case": "gemini/code-assist-setup-forwarded",
+  "module": "gemini",
+  "provider": "gemini",
+  "request": {
+    "body": {
+      "cloudaicompanionProject": "test-project",
+      "metadata": {
+        "ideType": "IDE_UNSPECIFIED",
+        "pluginType": "GEMINI"
+      }
+    },
+    "headers": {
+      "authorization": "Bearer ya29.test",
+      "content-type": "application/json",
+      "user-agent": "GeminiCLI/0.74.1/gemini-4-neon (linux; x64)",
+      "x-unrelated": "should-not-forward"
+    },
+    "method": "POST",
+    "path": "/v1internal:loadCodeAssist"
+  },
+  "response": {
+    "body": {
+      "currentTier": {
+        "id": "standard-tier"
+      }
+    },
+    "headers": {
+      "content-type": "application/json"
+    },
+    "status": 200
+  },
+  "upstream": {
+    "body": {
+      "cloudaicompanionProject": "test-project",
+      "metadata": {
+        "ideType": "IDE_UNSPECIFIED",
+        "pluginType": "GEMINI"
+      }
+    },
+    "headers": {
+      "accept": "*/*",
+      "authorization": "Bearer ya29.test",
+      "content-type": "application/json",
+      "user-agent": "GeminiCLI/0.74.1/gemini-4-neon (linux; x64)"
+    },
+    "method": "POST",
+    "path": "/v1internal:loadCodeAssist"
+  }
+}

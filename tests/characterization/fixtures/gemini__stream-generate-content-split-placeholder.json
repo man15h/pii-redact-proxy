@@ -1,0 +1,60 @@
+{
+  "case": "gemini/stream-generate-content-split-placeholder",
+  "module": "gemini",
+  "provider": "gemini",
+  "request": {
+    "body": {
+      "contents": [
+        {
+          "parts": [
+            {
+              "text": "where is zz-test-host.invalid"
+            }
+          ],
+          "role": "user"
+        }
+      ]
+    },
+    "headers": {
+      "content-type": "application/json",
+      "user-agent": "GeminiCLI/0.74.1/gemini-4-neon (linux; x64)",
+      "x-goog-api-client": "google-genai-sdk/1.30.0 gl-node/v24.22.2",
+      "x-goog-api-key": "test-key",
+      "x-unrelated": "should-not-forward"
+    },
+    "method": "POST",
+    "path": "/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse"
+  },
+  "response": {
+    "headers": {
+      "cache-control": "no-cache",
+      "connection": "keep-alive",
+      "content-type": "text/event-stream; charset=utf-8"
+    },
+    "sse": "data: {\"candidates\": [{\"index\": 0, \"content\": {\"role\": \"model\", \"parts\": [{\"text\": \"host is \"}]}}]}\n\ndata: {\"candidates\": [{\"index\": 0, \"content\": {\"role\": \"model\", \"parts\": [{\"text\": \"zz-test-host.invalid ok\"}]}}]}\n\ndata: {\"candidates\": [{\"index\": 0, \"finishReason\": \"STOP\", \"content\": {\"role\": \"model\", \"parts\": [{\"functionCall\": {\"name\": \"ping\", \"args\": {\"h\": \"zz-test-host.invalid\"}}}]}}], \"usageMetadata\": {\"totalTokenCount\": 7}}\n\ndata: [DONE]\n\n",
+    "status": 200
+  },
+  "upstream": {
+    "body": {
+      "contents": [
+        {
+          "parts": [
+            {
+              "text": "where is <ZZTESTREF_1>"
+            }
+          ],
+          "role": "user"
+        }
+      ]
+    },
+    "headers": {
+      "accept": "*/*",
+      "content-type": "application/json",
+      "user-agent": "GeminiCLI/0.74.1/gemini-4-neon (linux; x64)",
+      "x-goog-api-client": "google-genai-sdk/1.30.0 gl-node/v24.22.2",
+      "x-goog-api-key": "test-key"
+    },
+    "method": "POST",
+    "path": "/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse"
+  }
+}

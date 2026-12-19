@@ -174,7 +174,7 @@ arriving upstream, the same shape as Grok's reference-tree diff.
 
 ## Scope
 
-Anthropic, Grok and ChatGPT. The Grok goldens have no production baseline to
+Anthropic, Grok, ChatGPT and Gemini. The Grok goldens have no production baseline to
 record from — the legacy branch they come from was reviewed and held
 unmerged, and this repo is where it lands — so they were recorded from that
 branch (`feat/grok-pii-proxy` at 405277d, module `openai_main`) and the port is
@@ -185,6 +185,11 @@ the port is verified against them the same way. The OpenAI (API-key) case has
 no fixtures yet; it returns with whichever PR brings that half of the split in.
 The recorder still drives the legacy tree, so nothing has to be reconstructed
 from memory.
+
+Gemini has no legacy app at all, so there is nothing to record from and no
+reference leg. Its goldens are hand-written to what the provider is meant to
+do. A golden that moves is still a decision, and the fixture diff still shows
+it.
 
 ```sh
 # the Grok reference leg, by hand at review: expect the three hand-edited
