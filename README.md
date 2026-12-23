@@ -5,14 +5,23 @@ replaces sensitive strings with stable placeholders on the way out and restores
 them on the way back, so a provider never sees the real values and the agent
 never sees a placeholder.
 
-Secrets are the exception: they are replaced and never restored. A token or
-key matched by its shape, or the value of a `NAME=value` / `NAME: value` line
-whose name ends in `TOKEN`, `KEY`, `SECRET` or `PASSWORD`, becomes a fixed
-label such as `<SECRET_NOSTR_KEY>` or `<SECRET_VALUE>`. Nothing is stored for
-it, so a client that writes the label gets the label, not someone else's
-secret. The patterns are in `core/secret_patterns.py`; no value has to be
-configured for them. Not caught: a 40-hex token or a 64-hex key printed on
-its own, which looks like a commit hash or an event id.
+Secrets are the exception: they are replaced and never restored. A secret
+becomes a fixed label such as `<SECRET_NOSTR_KEY>` or `<SECRET_VALUE>`.
+Nothing is stored for it, so a client that writes the label gets the label,
+not someone else's secret. The patterns are in `core/secret_patterns.py`; no
+value has to be configured for them. They match:
+
+- a token or key with a known shape;
+- any value of 8+ characters under a name in capitals ending in `TOKEN`,
+  `KEY`, `SECRET` or `PASSWORD`, written as config: `NAME=value`, or
+  `NAME: value` with the value quoted or ending the line;
+- under any such name, `apiToken` and `deploy_token` included, a value that
+  looks generated: a UUID, 20+ letters and digits, or base64.
+
+The rest is left alone on purpose, because code is full of `key: "Enter"` and
+a wrong hit is never undone. So a plain-word password under a lowercase name
+or after a spaced `=` is not caught, nor is a 40-hex token or a 64-hex key
+printed on its own, which looks like a commit hash or an event id.
 
 It started as three near-duplicate FastAPI apps, one per provider. This repo
 replaces them with one redaction core and one plugin per wire format, and the
