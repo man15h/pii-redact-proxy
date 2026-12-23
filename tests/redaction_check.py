@@ -45,6 +45,8 @@ XAI = "xa" + "i-" + "F5" * 40
 OPENAI = "sk-" + "G6" * 12
 GITHUB = "gh" + "p_" + "H7" * 18
 GITLAB = "gl" + "pat-" + "J8" * 10
+UUID = "-".join(["0a1b2c3d", "4e5f", "4a6b", "8c7d", "0123456789ab"])
+BASE64 = "aB3/" * 10 + "xY+="
 AWS = "AK" + "IA" + "K9" * 8
 EMAIL = "someone" + "@" + "example.invalid"
 
@@ -74,6 +76,16 @@ SECRETS = [
     ("json NAME: value", f'{{"DB_PASSWORD": "{HEX40}"}}', '{"DB_PASSWORD": "<SECRET_VALUE>"}'),
     ("camelCase name", f"apiKey={HEX40}", "apiKey=<SECRET_VALUE>"),
     ("quoted export", f"export APP_SECRET='{HEX40}'", "export APP_SECRET='<SECRET_VALUE>'"),
+    # A name in capitals, written as config: the value need not look generated.
+    ("env plain password", "DB_PASSWORD=correct-horse", "DB_PASSWORD=<SECRET_VALUE>"),
+    ("yaml plain password", "DB_PASSWORD: correct-horse  # rotate\n",
+     "DB_PASSWORD: <SECRET_VALUE>  # rotate\n"),
+    ("json plain password", '{"DB_PASSWORD": "correct-horse", "n": 1}',
+     '{"DB_PASSWORD": "<SECRET_VALUE>", "n": 1}'),
+    # Any name, any spacing: the value looks generated.
+    ("spaced assignment", f'const apiToken = "{HEX40}";', 'const apiToken = "<SECRET_VALUE>";'),
+    ("uuid token", f'"token": "{UUID}"', '"token": "<SECRET_VALUE>"'),
+    ("base64 secret", f"client_secret: {BASE64}", "client_secret: <SECRET_VALUE>"),
     # A known shape under a name keeps its own label.
     ("shape under a name", f"PLANE_API_TOKEN={PLANE}", "PLANE_API_TOKEN=<SECRET_PLANE_TOKEN>"),
     ("several in env output", f"FORGE_TOKEN={HEX40}\nNOSTR={NSEC}\n",
@@ -91,6 +103,18 @@ UNTOUCHED = [
     ("comparison", 'if key == "abcdefghijkl":'),
     ("short value", "password: hunter2"),
     ("word ending in key", "monkey: bananabanana"),
+    # Real lines of code and prose. A label is never restored, so a hit on one
+    # of these blanks it for good.
+    ("code object key", '{ key: "appearance.mode", value: "system", saved: true },'),
+    ("code event key", 'new win.KeyboardEvent("keydown", { key: "ArrowRight" }),'),
+    ("code storage key", 'const TOKEN_KEY = "buzz-plugins.github-ci.token.v1";'),
+    ("code storage key, path", 'const MAP_KEY = "pii-redact/placeholders/v1";'),
+    ("yaml flow key", '- { key: PasswordAuthentication, value: "no" }'),
+    ("code parameter type", "suspend fun press(key: RemoteKey, times: Int): Boolean"),
+    ("code field type", "secret: Uint8Array,"),
+    ("prose after token:", "// path. It needs a token: REQUIRE_SIGNIN_VIEW answers an anonymous"),
+    ("code reference in capitals", "  DATABRICKS_TOKEN: GATEWAY_TOKEN,\n"),
+    ("code annotation in capitals", 'const FULL_KEY: ChipAddress = {'),
     # Documented as not caught: a bare hex token looks like a commit or an id.
     ("bare 40-hex", f"commit {HEX40}"),
     ("bare 64-hex", f"event {HEX64}"),

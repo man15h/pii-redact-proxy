@@ -17,7 +17,9 @@ Plain `re`, no Presidio: one ordered pass, and the goldens in
 
 Not caught, by design: a 40-hex token or a 64-hex key printed on its own. It
 has the shape of a commit hash or an event id, and no pattern can tell them
-apart. Printed as `NAME=value`, the name pattern catches it.
+apart. Printed as `NAME=value`, the name pattern catches it. Nor a value that
+does not look generated under a lowercase name (`password: correct-horse`) or
+after a spaced `=`: code is full of those, and a wrong hit cannot be undone.
 """
 
 import re
@@ -25,6 +27,25 @@ import re
 # A trailing \b is wrong after [\w-]: a value ending in "-" would lose its
 # last character. The leading lookbehind does the same job as \b without it.
 _START = r"(?<![\w-])"
+
+# The name rules' parts. A name is matched from its suffix, which follows a
+# separator or stands alone, so "monkey" and "PUBKEY" are not names of a KEY.
+# Matching the part in front of it too would be quadratic on a long dotted run.
+_CAPS_NAME = r"(?<![A-Za-z0-9])(?:TOKEN|KEY|SECRET|PASSWORD)[\"']?"
+_ANY_NAME = (
+    r"(?:(?<![A-Za-z0-9])(?:TOKEN|KEY|SECRET|PASSWORD|token|key|secret|password)"
+    r"|(?<=[a-z0-9])(?:Token|Key|Secret|Password))[\"']?")
+# 8+ characters, none of them a quote, a bracket or a `$`: calls, templates
+# and `$VAR` references are not values, and neither is a label already there.
+_VALUE = r"(?P<secret>[^\s\"'`=$<(){}\[\],;][^\s\"'`(){}\[\],;<>$]{7,})"
+_VALUE_END = r"(?=$|[\s\"'`,;])"
+# What a generated value looks like: a UUID, 20+ letters and digits in a row
+# with a digit among them, or 40+ characters of base64.
+_GENERATED = (
+    r"(?=[^\s\"'`,;]{0,200}?(?:"
+    r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}"
+    r"|(?=[A-Za-z]*[0-9])[A-Za-z0-9]{20}"
+    r"|(?=[A-Za-z+/]*[0-9])[A-Za-z0-9+/]{40}))")
 
 # (label, pattern). A pattern with a `secret` group replaces that group only,
 # so the name or keyword in front stays readable. Order matters: the specific
@@ -55,20 +76,24 @@ _PATTERNS: list[tuple[str, re.Pattern]] = [
     ("GITLAB_TOKEN", re.compile(r"\bglpat-[A-Za-z0-9\-_]{20,}")),
     # AWS access keys.
     ("AWS_KEY", re.compile(r"\bAKIA[A-Z0-9]{16}\b")),
-    # The value of NAME=value or NAME: value where NAME ends in TOKEN, KEY,
-    # SECRET or PASSWORD: env output, env files, YAML, JSON. That covers the
-    # secrets with no shape of their own. The suffix has to end the name, so
-    # GIT_CONFIG_KEY_0=user.email passes. A value of 8+ characters that ends
-    # at a delimiter: `x = os.environ[...]` and `$VAR` references stay.
+    # By name, for the secrets with no shape of their own. The label is never
+    # restored, so a hit on ordinary code blanks it for good: these rules give
+    # up some reach to leave code alone. The suffix has to end the name, so
+    # GIT_CONFIG_KEY_0=user.email passes.
+    #
+    # A name in capitals, written the way env output, env files, YAML and JSON
+    # write it: any value. `const MAP_KEY = "a/b"` has a space before the `=`
+    # and passes. After a colon a value is quoted or ends its line, because
+    # `API_KEY: OTHER_KEY,` and `FULL_KEY: SomeType = x` are code.
+    ("VALUE", re.compile(_CAPS_NAME + r"=[\"']?" + _VALUE + _VALUE_END, re.MULTILINE)),
+    ("VALUE", re.compile(_CAPS_NAME + r"[ \t]*:[ \t]*[\"']" + _VALUE + r"(?=[\"'])")),
     ("VALUE", re.compile(
-        r"\b(?:[A-Za-z0-9]+[_.\-])*"
-        r"(?:TOKEN|KEY|SECRET|PASSWORD|token|key|secret|password"
-        r"|[A-Za-z0-9]*[a-z0-9](?:Token|Key|Secret|Password))"
-        r"[\"']?[ \t]*[:=](?!=)[ \t]*[\"']?"
-        r"(?P<secret>[^\s\"'`=$<(){}\[\],;][^\s\"'`(){}\[\],;<>$]{7,})"
-        r"(?=$|[\s\"'`,;])",
-        re.MULTILINE,
-    )),
+        _CAPS_NAME + r"[ \t]*:[ \t]+" + _VALUE + r"(?=[ \t]*(?:#.*)?\r?$)", re.MULTILINE)),
+    # Any name and any spacing, when the value looks generated. `key: "Enter"`
+    # and `secret: Uint8Array` pass; `deploy_token: <40 hex>` does not.
+    ("VALUE", re.compile(
+        _ANY_NAME + r"[ \t]*[:=](?![:=])[ \t]*[\"']?" + _GENERATED + _VALUE + _VALUE_END,
+        re.MULTILINE)),
     # A long token after bearer/token/authorization. [ \t] only — \s matched
     # newlines and fused a trailing "token" word with an unrelated string on
     # the next line.
